@@ -1,4 +1,4 @@
-const CACHE='souki-store-v2055';
+const CACHE='souki-store-v216bb9e';
 
 self.addEventListener('install',event=>{
   self.skipWaiting();
