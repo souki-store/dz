@@ -188,45 +188,81 @@ Deno.serve(async (request) => {
       if (!record) return json({ error: "Store is not configured yet" }, 503);
 
       const input = body.order;
-      const product = record.products?.find((item: any) => item.id === input.pid);
-      const quantity = Number(input.qty);
+      const requestedItems = Array.isArray(input.items)
+        ? input.items
+        : [{ pid: input.pid, qty: input.qty }];
       const wilaya = Number(input.wil);
       const phone = String(input.phone ?? "").replace(/[\s.-]/g, "");
+      const address = typeof input.addr === "string" ? input.addr.trim() : "";
       const rate = record.rates?.[wilaya];
       const deliveryType = input.dt === "desk" ? "desk" : "home";
       if (
-        !product || !product.stock || !Number.isInteger(quantity) || quantity < 1 || quantity > 99 ||
+        !Array.isArray(requestedItems) || requestedItems.length < 1 || requestedItems.length > 50 ||
         !validText(input.name, 120) || !/^0[567]\d{8}$/.test(phone) ||
         !Number.isInteger(wilaya) || !validText(input.com, 120) ||
-        !validText(input.addr, 300) || !rate || !rate[`${deliveryType}On`]
+        (input.addr != null && (typeof input.addr !== "string" || input.addr.length > 300)) ||
+        !rate || !rate[`${deliveryType}On`]
       ) {
         return json({ error: "تعذّر التحقق من الطلب. راجع بيانات المنتج والتوصيل." }, 400);
       }
 
-      const unit = Number(product.price);
       const shipping = Number(rate[deliveryType]);
-      if (!Number.isFinite(unit) || unit <= 0 || !Number.isFinite(shipping) || shipping < 0) {
+      if (!Number.isFinite(shipping) || shipping < 0) {
         return json({ error: "بيانات السعر أو التوصيل غير صالحة." }, 400);
       }
+      const orderItems: Array<{ pid: string; pname: string; unit: number; qty: number }> = [];
+      const quantities = new Map<string, number>();
+      for (const requested of requestedItems) {
+        const pid = typeof requested?.pid === "string" ? requested.pid : "";
+        const quantity = Number(requested?.qty);
+        const product = record.products?.find((item: any) => item.id === pid);
+        const combinedQuantity = (quantities.get(pid) ?? 0) + quantity;
+        if (
+          !product || !product.stock || !Number.isInteger(quantity) || quantity < 1 ||
+          combinedQuantity > 99
+        ) {
+          return json({ error: "يوجد منتج غير متوفر أو كمية غير صالحة في السلة." }, 400);
+        }
+        const unit = Number(product.price);
+        if (!Number.isFinite(unit) || unit <= 0) {
+          return json({ error: "بيانات سعر أحد المنتجات غير صالحة." }, 400);
+        }
+        quantities.set(pid, combinedQuantity);
+        const existing = orderItems.find((item) => item.pid === pid);
+        if (existing) existing.qty = combinedQuantity;
+        else {
+          orderItems.push({
+            pid,
+            pname: product.name?.ar || product.name?.fr || product.name?.en || "",
+            unit,
+            qty: quantity,
+          });
+        }
+      }
+      const subtotal = orderItems.reduce((sum, item) => sum + item.unit * item.qty, 0);
+      const firstItem = orderItems[0];
+      const totalQuantity = orderItems.reduce((sum, item) => sum + item.qty, 0);
       record.seq = (Number(record.seq) || 0) + 1;
       const order = {
         id: `SK-${String(record.seq).padStart(4, "0")}`,
         ts: Date.now(),
         status: "جديد",
-        pid: product.id,
-        pname: product.name?.ar || product.name?.fr || product.name?.en || "",
-        unit,
-        qty: quantity,
+        pid: firstItem.pid,
+        pname: orderItems.map((item) => `${item.pname} × ${item.qty}`).join("، "),
+        unit: firstItem.unit,
+        qty: totalQuantity,
+        items: orderItems,
+        subtotal,
         name: input.name.trim(),
         phone,
         wil: wilaya,
         wilName: String(input.wilName ?? "").slice(0, 100),
         com: input.com.trim(),
-        addr: input.addr.trim(),
+        addr: address,
         dt: deliveryType,
         note: typeof input.note === "string" ? input.note.trim().slice(0, 500) : "",
         ship: shipping,
-        total: unit * quantity + shipping,
+        total: subtotal + shipping,
       };
       record.orders = Array.isArray(record.orders) ? record.orders : [];
       record.orders.unshift(order);
@@ -235,8 +271,9 @@ Deno.serve(async (request) => {
         `🛒 طلب جديد ${order.id}`,
         `الاسم: ${order.name}`,
         `الهاتف: ${order.phone}`,
-        `المنتج: ${order.pname}`,
-        `الكمية: ${order.qty}`,
+        `المنتجات:\n${orderItems.map((item) => `- ${item.pname} × ${item.qty} = ${item.unit * item.qty}`).join("\n")}`,
+        `مجموع المنتجات: ${subtotal}`,
+        `التوصيل: ${shipping}`,
         `المجموع: ${order.total}`,
         `الولاية: ${order.wilName}`,
         `البلدية: ${order.com}`,
