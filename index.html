@@ -636,7 +636,7 @@ function defaults(){
   const rates={};W.forEach(([c,,,h,d,days,on])=>{rates[c]={home:h,desk:d,days,homeOn:!!on,deskOn:!!on}});
   return{products:[],categories:DEFAULT_CATEGORIES.map(c=>({...c,name:{...c.name}})),orders:[],reviews:[],rates,seq:0,
     communes:JSON.parse(JSON.stringify(COMMUNES)),
-    settings:{announce:{ar:'',fr:'',en:''},showAnnouncement:true,reviewAutoPublish:true,badges:BADGES.map(b=>({...b})),whatsapp:'',cloudUrl:'',cloudKey:'',salt:'',hash:''}};
+    settings:{announce:{ar:'',fr:'',en:''},showAnnouncement:true,reviewAutoPublish:true,badges:BADGES.map(b=>({...b})),whatsapp:'213551750328',cloudUrl:'',cloudKey:'',salt:'',hash:''}};
 }
 let S=load();
 function normalizeCategories(categories){
@@ -755,6 +755,11 @@ const CART_COPY={
 };
 const ct=key=>(CART_COPY[lang]||CART_COPY.ar)[key];
 function newForm(){return{name:'',phone:'',wil:'',com:'',com2:'',addr:'',dt:'home',note:''}}
+function normalizeWhatsApp(value){
+  let digits=String(value||'').replace(/\D/g,'');
+  if(digits.startsWith('0'))digits='213'+digits.slice(1);
+  return digits;
+}
 
 /* ---------- helpers ---------- */
 const $=(s,r=document)=>r.querySelector(s);
@@ -946,7 +951,10 @@ function cartRowHTML({product,id,qty}){
 function cartModalHTML(){
   const entries=Object.entries(cart).map(([id,qty])=>({id,qty,product:S.products.find(p=>p.id===id)}));
   if(ui.cartDone){
-    return`<div class="mdl-b" role="dialog" aria-modal="true" aria-labelledby="cart-title"><div class="mdl-h"><h3 id="cart-title">${ct('cart')}</h3><button class="x" data-act="mclose" aria-label="إغلاق">✕</button></div><div class="mdl-c"><div class="cart-success"><div class="tick">${IC.check}</div><h2>${t('okT')}</h2><p class="muted">${t('okS')}</p><div class="no-">${t('orderNo')}: ${esc(ui.cartDone.id)}</div><button class="btn btn-p" data-act="mclose">${ct('continue')}</button></div></div></div>`;
+    const wa=(normalizeWhatsApp(S.settings.whatsapp||'213551750328'));
+    const waUrl=ui.cartDone.whatsappText&&wa?`https://wa.me/${wa}?text=${encodeURIComponent(ui.cartDone.whatsappText)}`:'';
+    const fallback=!!ui.cartDone.whatsappText;
+    return`<div class="mdl-b" role="dialog" aria-modal="true" aria-labelledby="cart-title"><div class="mdl-h"><h3 id="cart-title">${ct('cart')}</h3><button class="x" data-act="mclose" aria-label="إغلاق">✕</button></div><div class="mdl-c"><div class="cart-success"><div class="tick">${IC.check}</div><h2>${fallback?'تم تجهيز بيانات الطلب':'تم استلام طلبك'}</h2><p class="muted">${fallback?'اضغط إرسال عبر واتساب حتى يصل الطلب إلينا فوراً.':'سنتصل بك قريبًا لتأكيد الطلب. الدفع عند الاستلام فقط.'}</p><div class="no-">${t('orderNo')}: ${esc(ui.cartDone.id)}</div>${waUrl?`<a class="btn btn-g mt" href="${esc(waUrl)}" target="_blank" rel="noopener">${t('wa')} — إرسال بيانات الطلب</a>`:''}<button class="btn btn-p mt" data-act="mclose">${ct('continue')}</button></div></div></div>`;
   }
   const count=cartCount();
   return`<div class="mdl-b" role="dialog" aria-modal="true" aria-labelledby="cart-title"><div class="mdl-h"><h3 id="cart-title">${ct('cart')} (${count})</h3><button class="x" data-act="mclose" aria-label="إغلاق">✕</button></div><div class="mdl-c">
@@ -1079,9 +1087,23 @@ async function submitCart(){
     S.orders=S.orders||[];
     S.orders.unshift(pendingOrder);
     save();
-    cart={};
-    persistCart();
-    ui.cartDone={id:pendingOrder.id};
+    const fallbackText=[
+      `طلب جديد ${pendingOrder.id}`,
+      `الاسم: ${pendingOrder.name}`,
+      `الهاتف: ${pendingOrder.phone}`,
+      `المنتجات:\n${pendingOrder.items.map(item=>`- ${item.pname} × ${item.qty}`).join('\n')}`,
+      `الولاية: ${pendingOrder.wilName}`,
+      `البلدية: ${pendingOrder.com}`,
+      `العنوان: ${pendingOrder.addr||'-'}`,
+      `طريقة التوصيل: ${pendingOrder.dt==='desk'?'مكتب التوصيل':'توصيل للمنزل'}`,
+      `المجموع: ${pendingOrder.total} دج`,
+      pendingOrder.note?`ملاحظة: ${pendingOrder.note}`:''
+    ].filter(Boolean).join('\n');
+    ui.cartDone={id:pendingOrder.id,whatsappText:fallbackText};
+    const fallbackWhatsApp=normalizeWhatsApp(S.settings.whatsapp||'213551750328');
+    if(fallbackWhatsApp){
+      try{window.open(`https://wa.me/${fallbackWhatsApp}?text=${encodeURIComponent(fallbackText)}`,'_blank','noopener,noreferrer')}catch(_){}
+    }
     form=newForm();
     openModal(cartModalHTML());
     toast('تعذّر الاتصال بالخادم؛ حُفظ الطلب على هذا الجهاز فقط بانتظار مزامنة Supabase.','err');
