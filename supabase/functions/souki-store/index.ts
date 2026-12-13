@@ -154,10 +154,10 @@ Deno.serve(async (request) => {
         const record = await readRecord();
         if (!record) return json({ error: "Store is not configured yet" }, 503);
         const input = body.review;
-        const product = record.products?.find((item: any) => item.id === input.productId);
+        const productId = typeof input.productId === "string" ? input.productId.trim().slice(0, 200) : "";
         const rating = Number(input.rating);
         if (
-          !product ||
+          !validText(productId, 200) ||
           !Number.isInteger(rating) || rating < 1 || rating > 5 ||
           (input.name != null && (typeof input.name !== "string" || input.name.length > 80)) ||
           (input.comment != null && (typeof input.comment !== "string" || input.comment.length > 1000)) ||
@@ -167,7 +167,7 @@ Deno.serve(async (request) => {
         }
         const review = {
           id: `review-${crypto.randomUUID()}`,
-          productId: product.id,
+          productId,
           name: typeof input.name === "string" && input.name.trim() ? input.name.trim() : "زبون",
           city: typeof input.city === "string" ? input.city.trim() : "",
           rating,

@@ -358,6 +358,9 @@ h1,h2,h3{font-family:var(--hd);line-height:1.25;font-weight:700}
 .cart-form{border-top:1px solid var(--line);margin-top:18px;padding-top:18px}
 .cart-success{text-align:center;padding:25px 10px}
 .cart-success .tick{width:68px;height:68px;margin:0 auto 12px;border-radius:50%;background:#ccfbf1;color:var(--teal-d);display:grid;place-items:center}
+.direct-buy-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.direct-buy-actions .btn-b{width:100%;padding:13px 10px;font-size:16px}
+.direct-buy-actions .btn-o{border:1.5px solid var(--teal);color:var(--teal-d)}
 @media(max-width:520px){.hero{min-height:240px;padding:24px 0}.hero .wrap{padding-inline-start:145px}.hero h1{font-size:24px}.hero p{font-size:13px;max-width:25ch}.hero-art{left:-10px;width:165px}.brand-copy b{font-size:16px}.brand-copy small{font-size:9px}.brand-mark img{width:42px;height:42px}.hdr-in{height:68px}.hr{gap:2px}.lang button{padding:5px 8px}}
 /* ===== Souki Store refresh layer ===== */
 :root{--bg:#F4F8FD;--sh:0 1px 2px rgba(18,59,134,.04),0 18px 40px -26px rgba(18,59,134,.35)}
@@ -660,7 +663,7 @@ function save(){
   let localSaved=true;
   try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){localSaved=false}
   if(authed)pushCloud();
-  if(!localSaved)toast('تعذّر حفظ نسخة محلية؛ ستتم مزامنة التغييرات مع الخادم. استخدم روابط الصور الكبيرة.','err');
+  if(!localSaved&&authed)return true;
   return true;
 }
 let lang='ar';try{lang=localStorage.getItem(LL)||'ar'}catch(e){}
@@ -930,7 +933,7 @@ function productPage(id){
    ${fs.length?`<h3 style="margin-top:18px;font-size:18px">${t('feats')}</h3><ul class="ft">${fs.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}
    ${specs?`<h3 style="margin-top:18px;font-size:18px">المواصفات</h3><p class="dsc">${esc(specs)}</p>`:''}
    ${longImages.length?`<section class="long-images"><h2>${lang==='ar'?'صور ومعلومات المنتج':lang==='fr'?'Images et détails du produit':'Product details and images'}</h2>${longImages.map((src,i)=>`<img src="${esc(safeUrl(src))}" alt="${esc(pick(p.name))} — ${i+1}" loading="lazy" decoding="async">`).join('')}</section>`:''}
-   <div class="product-cart-action"><div class="row sp"><label for="detail-qty">${t('fQty')}</label><div class="qty"><button type="button" data-act="detail-qm" aria-label="−">−</button><input id="detail-qty" value="${ui.addQty}" readonly aria-live="polite"><button type="button" data-act="detail-qp" aria-label="+">+</button></div></div><button type="button" class="btn btn-p btn-b mt" data-act="cart-add" data-id="${esc(p.id)}" data-detail="1" ${p.stock?'':'disabled'}>${IC.cart}${ct('cart')}</button><p class="review-meta mt">${ct('items')} ${cartCount()} · ${money(p.price)} ${t('cur')}</p></div></div></div>
+   <div class="product-cart-action"><div class="row sp"><label for="detail-qty">${t('fQty')}</label><div class="qty"><button type="button" data-act="detail-qm" aria-label="−">−</button><input id="detail-qty" value="${ui.addQty}" readonly aria-live="polite"><button type="button" data-act="detail-qp" aria-label="+">+</button></div></div><div class="direct-buy-actions mt"><button type="button" class="btn btn-p btn-b" data-act="direct-buy" data-id="${esc(p.id)}" ${p.stock?'':'disabled'}>${t('confirm')}</button><button type="button" class="btn btn-o btn-b" data-act="cart-add" data-id="${esc(p.id)}" data-detail="1" ${p.stock?'':'disabled'}>${IC.cart}${ct('cart')}</button></div><p class="review-meta mt">${ct('items')} ${cartCount()} · ${money(p.price)} ${t('cur')}</p></div></div></div>
   ${reviewSection(p)}
   </div><div style="height:48px"></div>`;
 }
@@ -1006,9 +1009,12 @@ async function submitReview(formElement){
       toast('وصل تقييمك وسيظهر بعد مراجعته، شكرًا لك');
     }
   }catch(error){
-    const message=error instanceof Error&&!/failed to fetch|networkerror/i.test(error.message)
-      ?error.message
-      :'تعذّر إرسال التقييم إلى المتجر. لم يتم حفظه؛ تحقق من الاتصال ثم أعد المحاولة.';
+    const raw=error instanceof Error?error.message:'';
+    const message=/invalid request/i.test(raw)
+      ?'تعذّر ربط التقييم بالخادم حاليًا. حدّث الصفحة وأعد المحاولة بعد اكتمال النشر.'
+      :(/failed to fetch|networkerror/i.test(raw)
+        ?'تعذّر إرسال التقييم. تحقق من اتصال الإنترنت ثم أعد المحاولة.'
+        :(raw||'تعذّر إرسال التقييم. أعد المحاولة.'));
     toast(message,'err');
   }
   finally{if(button&&button.isConnected)button.disabled=false}
@@ -1174,6 +1180,7 @@ document.addEventListener('click',async e=>{
   switch(a){
   case'chat-toggle':chatState.open=!chatState.open;render();if(chatState.open)$('#chatinput')?.focus();break;
   case'cart-open':ui.cartDone=null;openModal(cartModalHTML());break;
+  case'direct-buy':cart={};cart[id]=ui.addQty;persistCart();ui.cartDone=null;openModal(cartModalHTML());break;
   case'cart-add':e.preventDefault();addToCart(id,el.dataset.detail?ui.addQty:1);break;
   case'detail-qm':case'detail-qp':ui.addQty=Math.max(1,Math.min(99,ui.addQty+(a==='detail-qp'?1:-1)));$('#detail-qty').value=ui.addQty;break;
   case'cart-inc':case'cart-dec':{const next=(cart[id]||0)+(a==='cart-inc'?1:-1);if(next>0)cart[id]=Math.min(99,next);persistCart();openModal(cartModalHTML());break}
