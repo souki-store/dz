@@ -1,4 +1,4 @@
-const CACHE='souki-store-vdirect-buy';
+const CACHE='souki-store-vmunicipalities';
 
 self.addEventListener('install',event=>{
   self.skipWaiting();
